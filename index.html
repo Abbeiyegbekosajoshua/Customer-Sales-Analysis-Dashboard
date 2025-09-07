@@ -1,0 +1,479 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, LineChart, Line, PieChart, Pie, Cell, ScatterPlot, Scatter, ResponsiveContainer } from 'recharts';
+import { TrendingUp, Users, DollarSign, ShoppingCart, Calendar, Filter, Download, BarChart3 } from 'lucide-react';
+import * as math from 'mathjs';
+import _ from 'lodash';
+
+const CustomerSalesDashboard = () => {
+  const [selectedSegment, setSelectedSegment] = useState('All');
+  const [dateRange, setDateRange] = useState('2024');
+  const [analysisView, setAnalysisView] = useState('overview');
+
+  // Generate realistic customer sales data
+  const generateSalesData = () => {
+    const customers = [];
+    const products = ['Electronics', 'Clothing', 'Home & Garden', 'Books', 'Sports', 'Beauty', 'Automotive'];
+    const regions = ['North', 'South', 'East', 'West', 'Central'];
+    const customerTypes = ['Premium', 'Standard', 'Budget'];
+    
+    for (let i = 1; i <= 1000; i++) {
+      const customerType = customerTypes[Math.floor(Math.random() * customerTypes.length)];
+      const baseSpending = customerType === 'Premium' ? 2000 : customerType === 'Standard' ? 800 : 300;
+      const variation = Math.random() * 0.5 + 0.75; // 0.75 to 1.25 multiplier
+      
+      customers.push({
+        customerId: i,
+        customerType,
+        region: regions[Math.floor(Math.random() * regions.length)],
+        totalSpent: Math.round(baseSpending * variation),
+        orderCount: Math.floor((baseSpending * variation) / (50 + Math.random() * 100)),
+        avgOrderValue: 0, // Will calculate
+        lastPurchase: new Date(2024, Math.floor(Math.random() * 8) + 1, Math.floor(Math.random() * 28) + 1),
+        favoriteCategory: products[Math.floor(Math.random() * products.length)],
+        customerSince: new Date(2023 - Math.floor(Math.random() * 3), Math.floor(Math.random() * 12), Math.floor(Math.random() * 28) + 1),
+        loyaltyScore: Math.floor(Math.random() * 100),
+        age: 18 + Math.floor(Math.random() * 62),
+        gender: Math.random() > 0.5 ? 'Male' : 'Female'
+      });
+    }
+
+    // Calculate average order value
+    customers.forEach(customer => {
+      customer.avgOrderValue = customer.orderCount > 0 ? Math.round(customer.totalSpent / customer.orderCount) : 0;
+    });
+
+    return customers;
+  };
+
+  const [salesData, setSalesData] = useState([]);
+
+  useEffect(() => {
+    setSalesData(generateSalesData());
+  }, []);
+
+  // Customer Segmentation using RFM Analysis
+  const performRFMAnalysis = (data) => {
+    const now = new Date('2024-09-01');
+    
+    const rfmData = data.map(customer => {
+      const recencyDays = Math.floor((now - customer.lastPurchase) / (1000 * 60 * 60 * 24));
+      return {
+        ...customer,
+        recency: recencyDays,
+        frequency: customer.orderCount,
+        monetary: customer.totalSpent
+      };
+    });
+
+    // Calculate quintiles for each RFM component
+    const recencyValues = rfmData.map(d => d.recency).sort((a, b) => a - b);
+    const frequencyValues = rfmData.map(d => d.frequency).sort((a, b) => b - a);
+    const monetaryValues = rfmData.map(d => d.monetary).sort((a, b) => b - a);
+
+    const getQuintile = (value, values, reverse = false) => {
+      const index = values.indexOf(value);
+      const quintile = Math.floor((index / values.length) * 5) + 1;
+      return reverse ? 6 - quintile : quintile;
+    };
+
+    return rfmData.map(customer => {
+      const rScore = getQuintile(customer.recency, recencyValues, true);
+      const fScore = getQuintile(customer.frequency, frequencyValues);
+      const mScore = getQuintile(customer.monetary, monetaryValues);
+      
+      let segment = 'Others';
+      if (rScore >= 4 && fScore >= 4 && mScore >= 4) segment = 'Champions';
+      else if (rScore >= 3 && fScore >= 3 && mScore >= 3) segment = 'Loyal Customers';
+      else if (rScore >= 4 && fScore <= 2) segment = 'New Customers';
+      else if (rScore <= 2 && fScore >= 3 && mScore >= 3) segment = 'At Risk';
+      else if (rScore <= 2 && fScore <= 2 && mScore >= 3) segment = 'Cannot Lose Them';
+      else if (fScore <= 2 && mScore <= 2) segment = 'Hibernating';
+      
+      return {
+        ...customer,
+        rfmSegment: segment,
+        rfmScore: `${rScore}${fScore}${mScore}`
+      };
+    });
+  };
+
+  const rfmData = useMemo(() => performRFMAnalysis(salesData), [salesData]);
+
+  const calculateCorrelation = (x, y) => {
+    const n = x.length;
+    const sumX = _.sum(x);
+    const sumY = _.sum(y);
+    const sumXY = _.sum(x.map((xi, i) => xi * y[i]));
+    const sumX2 = _.sum(x.map(xi => xi * xi));
+    const sumY2 = _.sum(y.map(yi => yi * yi));
+    
+    const correlation = (n * sumXY - sumX * sumY) / 
+                       Math.sqrt((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY));
+    return correlation || 0;
+  };
+
+  // Statistical Analysis
+  const statisticalAnalysis = useMemo(() => {
+    if (salesData.length === 0) return {};
+
+    const totalSpentValues = salesData.map(c => c.totalSpent);
+    const orderCountValues = salesData.map(c => c.orderCount);
+    const avgOrderValues = salesData.map(c => c.avgOrderValue);
+
+    return {
+      totalRevenue: _.sum(totalSpentValues),
+      avgRevenue: _.mean(totalSpentValues),
+      medianRevenue: math.median(totalSpentValues),
+      revenueStdDev: math.std(totalSpentValues),
+      totalOrders: _.sum(orderCountValues),
+      avgOrdersPerCustomer: _.mean(orderCountValues),
+      avgOrderValue: _.mean(avgOrderValues),
+      customerCount: salesData.length,
+      // Correlation between age and spending
+      ageSpendingCorrelation: calculateCorrelation(salesData.map(c => c.age), totalSpentValues)
+    };
+  }, [salesData]);
+
+  // Filtered data based on selected segment
+  const filteredData = useMemo(() => {
+    return selectedSegment === 'All' ? rfmData : rfmData.filter(c => c.rfmSegment === selectedSegment);
+  }, [rfmData, selectedSegment]);
+
+  // Data for visualizations
+  const segmentData = useMemo(() => {
+    const segments = _.groupBy(rfmData, 'rfmSegment');
+    return Object.keys(segments).map(segment => ({
+      segment,
+      count: segments[segment].length,
+      revenue: _.sum(segments[segment].map(c => c.totalSpent)),
+      avgSpending: _.mean(segments[segment].map(c => c.totalSpent))
+    }));
+  }, [rfmData]);
+
+  const regionData = useMemo(() => {
+    const regions = _.groupBy(filteredData, 'region');
+    return Object.keys(regions).map(region => ({
+      region,
+      revenue: _.sum(regions[region].map(c => c.totalSpent)),
+      customers: regions[region].length
+    }));
+  }, [filteredData]);
+
+  const categoryData = useMemo(() => {
+    const categories = _.groupBy(filteredData, 'favoriteCategory');
+    return Object.keys(categories).map(category => ({
+      category,
+      revenue: _.sum(categories[category].map(c => c.totalSpent)),
+      customers: categories[category].length
+    }));
+  }, [filteredData]);
+
+  const ageAnalysisData = useMemo(() => {
+    const ageGroups = {
+      '18-25': filteredData.filter(c => c.age >= 18 && c.age <= 25),
+      '26-35': filteredData.filter(c => c.age >= 26 && c.age <= 35),
+      '36-45': filteredData.filter(c => c.age >= 36 && c.age <= 45),
+      '46-55': filteredData.filter(c => c.age >= 46 && c.age <= 55),
+      '56+': filteredData.filter(c => c.age >= 56)
+    };
+
+    return Object.keys(ageGroups).map(group => ({
+      ageGroup: group,
+      avgSpending: _.mean(ageGroups[group].map(c => c.totalSpent)) || 0,
+      customers: ageGroups[group].length
+    }));
+  }, [filteredData]);
+
+  const monthlyTrendsData = useMemo(() => {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep'];
+    return months.map((month, index) => {
+      const monthData = filteredData.filter(c => c.lastPurchase.getMonth() === index + 1);
+      return {
+        month,
+        revenue: _.sum(monthData.map(c => c.totalSpent)),
+        customers: monthData.length
+      };
+    });
+  }, [filteredData]);
+
+  const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8', '#82ca9d', '#ffc658'];
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 p-6">
+      <div className="max-w-7xl mx-auto">
+        {/* Header */}
+        <div className="mb-8">
+          <h1 className="text-4xl font-bold text-gray-900 mb-2">Customer Sales Analysis Dashboard</h1>
+          <p className="text-gray-600">IBM SPSS Style Analytics • September 2024</p>
+        </div>
+
+        {/* Controls */}
+        <div className="bg-white p-6 rounded-xl shadow-lg mb-8">
+          <div className="flex flex-wrap gap-4 items-center">
+            <div className="flex items-center gap-2">
+              <Filter className="h-5 w-5 text-blue-600" />
+              <select 
+                value={selectedSegment} 
+                onChange={(e) => setSelectedSegment(e.target.value)}
+                className="px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="All">All Segments</option>
+                <option value="Champions">Champions</option>
+                <option value="Loyal Customers">Loyal Customers</option>
+                <option value="New Customers">New Customers</option>
+                <option value="At Risk">At Risk</option>
+                <option value="Cannot Lose Them">Cannot Lose Them</option>
+                <option value="Hibernating">Hibernating</option>
+              </select>
+            </div>
+            
+            <div className="flex items-center gap-2">
+              <BarChart3 className="h-5 w-5 text-green-600" />
+              <select 
+                value={analysisView} 
+                onChange={(e) => setAnalysisView(e.target.value)}
+                className="px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+              >
+                <option value="overview">Overview</option>
+                <option value="segments">Segment Analysis</option>
+                <option value="geographic">Geographic Analysis</option>
+                <option value="behavioral">Behavioral Analysis</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Key Metrics */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+          <div className="bg-white p-6 rounded-xl shadow-lg">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-500">Total Revenue</p>
+                <p className="text-2xl font-bold text-gray-900">
+                  ${(statisticalAnalysis.totalRevenue / 1000000).toFixed(2)}M
+                </p>
+              </div>
+              <DollarSign className="h-8 w-8 text-green-500" />
+            </div>
+          </div>
+          
+          <div className="bg-white p-6 rounded-xl shadow-lg">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-500">Total Customers</p>
+                <p className="text-2xl font-bold text-gray-900">{statisticalAnalysis.customerCount?.toLocaleString()}</p>
+              </div>
+              <Users className="h-8 w-8 text-blue-500" />
+            </div>
+          </div>
+          
+          <div className="bg-white p-6 rounded-xl shadow-lg">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-500">Avg Order Value</p>
+                <p className="text-2xl font-bold text-gray-900">${statisticalAnalysis.avgOrderValue?.toFixed(2)}</p>
+              </div>
+              <ShoppingCart className="h-8 w-8 text-purple-500" />
+            </div>
+          </div>
+          
+          <div className="bg-white p-6 rounded-xl shadow-lg">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-500">Total Orders</p>
+                <p className="text-2xl font-bold text-gray-900">{statisticalAnalysis.totalOrders?.toLocaleString()}</p>
+              </div>
+              <TrendingUp className="h-8 w-8 text-orange-500" />
+            </div>
+          </div>
+        </div>
+
+        {/* Statistical Insights */}
+        <div className="bg-white p-6 rounded-xl shadow-lg mb-8">
+          <h3 className="text-xl font-bold text-gray-900 mb-4">Statistical Analysis Summary</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="bg-blue-50 p-4 rounded-lg">
+              <p className="text-sm text-blue-700 font-medium">Revenue Distribution</p>
+              <p className="text-lg font-bold">Mean: ${statisticalAnalysis.avgRevenue?.toFixed(2)}</p>
+              <p className="text-sm text-gray-600">Std Dev: ${statisticalAnalysis.revenueStdDev?.toFixed(2)}</p>
+            </div>
+            <div className="bg-green-50 p-4 rounded-lg">
+              <p className="text-sm text-green-700 font-medium">Customer Behavior</p>
+              <p className="text-lg font-bold">Avg Orders: {statisticalAnalysis.avgOrdersPerCustomer?.toFixed(1)}</p>
+              <p className="text-sm text-gray-600">Per Customer</p>
+            </div>
+            <div className="bg-purple-50 p-4 rounded-lg">
+              <p className="text-sm text-purple-700 font-medium">Age-Spending Correlation</p>
+              <p className="text-lg font-bold">{statisticalAnalysis.ageSpendingCorrelation?.toFixed(3)}</p>
+              <p className="text-sm text-gray-600">{Math.abs(statisticalAnalysis.ageSpendingCorrelation || 0) > 0.3 ? 'Moderate' : 'Weak'} correlation</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Main Charts */}
+        {analysisView === 'overview' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+            {/* Customer Segments */}
+            <div className="bg-white p-6 rounded-xl shadow-lg">
+              <h3 className="text-xl font-bold text-gray-900 mb-4">Customer Segments (RFM Analysis)</h3>
+              <ResponsiveContainer width="100%" height={300}>
+                <PieChart>
+                  <Pie
+                    data={segmentData}
+                    cx="50%"
+                    cy="50%"
+                    outerRadius={80}
+                    dataKey="count"
+                    label={({segment, count}) => `${segment}: ${count}`}
+                  >
+                    {segmentData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+
+            {/* Monthly Trends */}
+            <div className="bg-white p-6 rounded-xl shadow-lg">
+              <h3 className="text-xl font-bold text-gray-900 mb-4">Monthly Revenue Trends</h3>
+              <ResponsiveContainer width="100%" height={300}>
+                <LineChart data={monthlyTrendsData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="month" />
+                  <YAxis />
+                  <Tooltip formatter={(value) => [`$${value.toLocaleString()}`, 'Revenue']} />
+                  <Line type="monotone" dataKey="revenue" stroke="#0088FE" strokeWidth={2} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        )}
+
+        {analysisView === 'segments' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+            {/* Segment Revenue */}
+            <div className="bg-white p-6 rounded-xl shadow-lg">
+              <h3 className="text-xl font-bold text-gray-900 mb-4">Revenue by Segment</h3>
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={segmentData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="segment" angle={-45} textAnchor="end" height={80} />
+                  <YAxis />
+                  <Tooltip formatter={(value) => [`$${value.toLocaleString()}`, 'Revenue']} />
+                  <Bar dataKey="revenue" fill="#0088FE" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            {/* Average Spending by Segment */}
+            <div className="bg-white p-6 rounded-xl shadow-lg">
+              <h3 className="text-xl font-bold text-gray-900 mb-4">Average Spending by Segment</h3>
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={segmentData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="segment" angle={-45} textAnchor="end" height={80} />
+                  <YAxis />
+                  <Tooltip formatter={(value) => [`$${value.toFixed(2)}`, 'Avg Spending']} />
+                  <Bar dataKey="avgSpending" fill="#00C49F" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        )}
+
+        {analysisView === 'geographic' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+            {/* Regional Revenue */}
+            <div className="bg-white p-6 rounded-xl shadow-lg">
+              <h3 className="text-xl font-bold text-gray-900 mb-4">Revenue by Region</h3>
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={regionData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="region" />
+                  <YAxis />
+                  <Tooltip formatter={(value) => [`$${value.toLocaleString()}`, 'Revenue']} />
+                  <Bar dataKey="revenue" fill="#FFBB28" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            {/* Category Performance */}
+            <div className="bg-white p-6 rounded-xl shadow-lg">
+              <h3 className="text-xl font-bold text-gray-900 mb-4">Revenue by Category</h3>
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={categoryData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="category" angle={-45} textAnchor="end" height={80} />
+                  <YAxis />
+                  <Tooltip formatter={(value) => [`$${value.toLocaleString()}`, 'Revenue']} />
+                  <Bar dataKey="revenue" fill="#FF8042" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        )}
+
+        {analysisView === 'behavioral' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+            {/* Age Group Analysis */}
+            <div className="bg-white p-6 rounded-xl shadow-lg">
+              <h3 className="text-xl font-bold text-gray-900 mb-4">Average Spending by Age Group</h3>
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={ageAnalysisData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="ageGroup" />
+                  <YAxis />
+                  <Tooltip formatter={(value) => [`$${value.toFixed(2)}`, 'Avg Spending']} />
+                  <Bar dataKey="avgSpending" fill="#8884D8" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            {/* Customer Distribution by Age */}
+            <div className="bg-white p-6 rounded-xl shadow-lg">
+              <h3 className="text-xl font-bold text-gray-900 mb-4">Customer Count by Age Group</h3>
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={ageAnalysisData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="ageGroup" />
+                  <YAxis />
+                  <Tooltip formatter={(value) => [value, 'Customers']} />
+                  <Bar dataKey="customers" fill="#82ca9d" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        )}
+
+        {/* Insights Summary */}
+        <div className="bg-white p-6 rounded-xl shadow-lg">
+          <h3 className="text-xl font-bold text-gray-900 mb-4">Key Insights & Recommendations</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+              <h4 className="font-semibold text-gray-800 mb-2">Customer Segmentation Insights</h4>
+              <ul className="space-y-2 text-sm text-gray-600">
+                <li>• Champions represent the most valuable segment with highest lifetime value</li>
+                <li>• At Risk customers need immediate retention campaigns</li>
+                <li>• New Customers show potential for growth with proper nurturing</li>
+                <li>• Hibernating customers require reactivation strategies</li>
+              </ul>
+            </div>
+            <div>
+              <h4 className="font-semibold text-gray-800 mb-2">Statistical Findings</h4>
+              <ul className="space-y-2 text-sm text-gray-600">
+                <li>• Revenue distribution shows high variability across customers</li>
+                <li>• Age-spending correlation suggests demographic targeting opportunities</li>
+                <li>• Geographic analysis reveals regional performance differences</li>
+                <li>• Category preferences indicate cross-selling potential</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default CustomerSalesDashboard;
